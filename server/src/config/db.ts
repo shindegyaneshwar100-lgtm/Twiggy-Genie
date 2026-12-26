@@ -12,6 +12,7 @@ let mongoServer: MongoMemoryServer | null = null;
 
 export const connectDB = async (): Promise<string> => {
   let mongoUri = process.env.MONGO_URI;
+  const isProduction = process.env.NODE_ENV === 'production';
 
   try {
     if (!mongoUri) {
@@ -19,7 +20,12 @@ export const connectDB = async (): Promise<string> => {
     }
     await mongoose.connect(mongoUri);
     console.log('Connected to MongoDB successfully.');
-  } catch (err) {
+  } catch (err: any) {
+    if (isProduction) {
+      console.error('FATAL: MongoDB connection failed in production. MONGO_URI is mandatory.', err.message || err);
+      process.exit(1);
+    }
+
     console.log('Local MongoDB connection failed. Starting embedded MongoMemoryServer...');
     try {
       const usePersistent = !process.argv.some(arg => arg.includes('test'));
