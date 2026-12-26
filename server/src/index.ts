@@ -661,7 +661,7 @@ function createMcpServer(requestToken?: string) {
               city: { type: 'string', description: 'City name (e.g. Bengaluru, Mumbai, Delhi)' },
               cuisine: { type: 'string', description: 'Cuisine filter' },
               priceBand: { type: 'number', description: 'Price band (1-4)' },
-              query: { type: 'string', description: 'Search keyword' }
+query: { type: 'string', description: 'Search keyword' },vegOnly: { type: 'boolean', description: 'Only return strictly pure vegetarian restaurants with no egg or non-vegetarian menu items' }
             },
             required: ['city']
           }

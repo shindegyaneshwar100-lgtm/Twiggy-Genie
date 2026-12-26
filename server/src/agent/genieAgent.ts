@@ -190,8 +190,30 @@ export class GenieAgent {
             const sanitized = sanitizeText(args.query);
             filter.$or = [{ name: new RegExp(sanitized, 'i') }, { description: new RegExp(sanitized, 'i') }];
           }
-          const restaurants = await Restaurant.find(filter).limit(10);
-          return { count: restaurants.length, restaurants };
+          const restaurants = await Restaurant.find(filter);
+let filteredRestaurants = restaurants;
+
+if (args.vegOnly) {
+  const vegIds = await MenuItem.distinct('restaurantId', { vegType: 'veg' });
+
+  const nonVegIds = await MenuItem.distinct('restaurantId', {
+    vegType: { $in: ['egg', 'nonveg'] }
+  });
+
+  const strictVegIds = vegIds.filter(
+    (id: string) => !nonVegIds.includes(id)
+  );
+
+  filteredRestaurants = restaurants.filter(
+    r => strictVegIds.includes(r.id)
+  );
+}
+
+return {
+  count: filteredRestaurants.length,
+  restaurants: filteredRestaurants.slice(0, 10)
+
+          };
         }
 
         case 'get_menu': {
@@ -601,12 +623,17 @@ Rules:
         }
       } else {
         const minRating = textLower.includes('4.0') || textLower.includes('above 4') || textLower.includes('4.') ? 4.0 : undefined;
-        const res = await this.executeTool(userId, 'search_restaurants', { city, rating: minRating, cuisine: '' });
+        const res = await this.executeTool(userId, 'search_restaurants', {
+  city,
+  rating: minRating,
+  cuisine: '',
+  vegOnly: true
+});
         trace.push({ tool: 'search_restaurants', args: { city, rating: minRating }, result: res });
 
         if (res.restaurants && res.restaurants.length > 0) {
           const names = res.restaurants.slice(0, 5).map((r: any) => `• **${r.name}** (${r.cuisine}, Rating: ⭐${r.rating}, Price Band: ₹${'₹'.repeat(r.priceBand)})`).join('\n');
-          reply = `Here are top vegetarian-friendly restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}:\n\n${names}\n\nWould you like to see the menu of any of these?`;
+          reply = `Here are top pure vegetarian restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}:\n\n${names}\n\nWould you like to see the menu of any of these?`;
         } else {
           reply = `I couldn't find restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}.`;
         }
