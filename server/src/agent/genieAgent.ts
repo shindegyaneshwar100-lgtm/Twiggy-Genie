@@ -652,8 +652,15 @@ Rules:
         }
            } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
       const city = this.extractExplicitCity(userText, session.city);
-      const restaurants = await Restaurant.find({ city }).limit(3);
+      const cityRestaurants = await Restaurant.find({ city });
 
+      const namedRestaurant = cityRestaurants.find(r =>
+        textLower.includes(r.name.toLowerCase())
+      );
+
+      const restaurants = namedRestaurant
+        ? [namedRestaurant]
+        : cityRestaurants.slice(0, 3);
       if (restaurants.length > 0) {
         const maxPrice = textLower.includes('250') ? 250 : session.budget;
         const query = textLower.includes('paneer') ? 'paneer' : (textLower.includes('thali') ? 'thali' : '');
