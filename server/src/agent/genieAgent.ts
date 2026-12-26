@@ -148,6 +148,20 @@ export class GenieAgent {
     return session;
   }
 
+  public extractExplicitCity(text: string, defaultCity: string): string {
+    const lower = text.toLowerCase();
+    if (lower.includes('selected city') || lower.includes('my city') || lower.includes('my selected city')) {
+      return defaultCity;
+    }
+    const knownCities = ['bengaluru', 'mumbai', 'delhi', 'hyderabad', 'chennai', 'pune', 'indore'];
+    for (const c of knownCities) {
+      if (lower.includes(c)) {
+        return c.charAt(0).toUpperCase() + c.slice(1);
+      }
+    }
+    return defaultCity;
+  }
+
   public async executeTool(userId: string, toolName: string, args: any): Promise<any> {
     const session = await this.getOrCreateSession(userId);
 
@@ -155,15 +169,9 @@ export class GenieAgent {
     if (toolName === 'search_restaurants' && session.messages.length > 0) {
       const lastUserMsg = [...session.messages].reverse().find(m => m.role === 'user');
       if (lastUserMsg && typeof lastUserMsg.content === 'string') {
-        const text = lastUserMsg.content.toLowerCase();
-        if (!text.includes('selected city') && !text.includes('my city') && !text.includes('my selected city')) {
-          const knownCities = ['bengaluru', 'mumbai', 'delhi', 'hyderabad', 'chennai', 'pune', 'indore'];
-          for (const c of knownCities) {
-            if (text.includes(c)) {
-              args.city = c.charAt(0).toUpperCase() + c.slice(1);
-              break;
-            }
-          }
+        const extracted = this.extractExplicitCity(lastUserMsg.content, session.city);
+        if (extracted !== session.city || lastUserMsg.content.toLowerCase().includes(extracted.toLowerCase())) {
+          args.city = extracted;
         }
       }
     }
@@ -580,7 +588,7 @@ Rules:
         }
       }
     } else if (textLower.includes('veg') && (textLower.includes('restaurant') || textLower.includes('near') || textLower.includes('show') || textLower.includes('find') || textLower.includes('dikhao') || textLower.includes('dishes'))) {
-      const city = session.city;
+      const city = this.extractExplicitCity(userText, session.city);
       if (textLower.includes('chaat hub') || textLower.includes('peanuts') || textLower.includes('peanut')) {
         const resMenu = await this.executeTool(userId, 'get_menu', { restaurantId: 'R001' });
         trace.push({ tool: 'get_menu', args: { restaurantId: 'R001' }, result: resMenu });
@@ -604,7 +612,8 @@ Rules:
         }
       }
     } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
-      const restaurants = await Restaurant.find({ city: session.city }).limit(3);
+      const city = this.extractExplicitCity(userText, session.city);
+      const restaurants = await Restaurant.find({ city }).limit(3);
       if (restaurants.length > 0) {
         const targetRest = restaurants[0];
         const maxPrice = textLower.includes('250') ? 250 : session.budget;
