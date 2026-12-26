@@ -54,10 +54,10 @@ export const connectDB = async (): Promise<string> => {
     }
   }
 
-  // Auto-seed if database is empty
+  // Auto-seed if database is empty (non-production or test only)
   try {
     const count = await Restaurant.countDocuments();
-    if (count === 0) {
+    if (count === 0 && process.env.NODE_ENV !== 'production') {
       console.log('Database is empty. Running automatic seed...');
       await seedDatabaseData();
     }

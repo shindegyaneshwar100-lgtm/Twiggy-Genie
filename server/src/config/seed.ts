@@ -7,10 +7,10 @@ import { MenuItem } from '../models/MenuItem.js';
 dotenv.config();
 
 const POSSIBLE_DATASET_DIRS = [
-  path.resolve('C:/Users/Gyaneshwar Shinde/Downloads/twiggy dataset/twiggy_genie_v1'),
-  path.resolve('../../Downloads/twiggy dataset/twiggy_genie_v1'),
   path.resolve('./dataset/twiggy_genie_v1'),
-  path.resolve('../dataset/twiggy_genie_v1')
+  path.resolve('./server/dataset/twiggy_genie_v1'),
+  path.resolve('C:/Users/Gyaneshwar Shinde/Downloads/twiggy dataset/twiggy_genie_v1'),
+  path.resolve('../../Downloads/twiggy dataset/twiggy_genie_v1')
 ];
 
 function getDatasetDir(): string {
@@ -33,11 +33,16 @@ export const seedDatabaseData = async () => {
       return false;
     }
 
+    const restaurantsCount = await Restaurant.countDocuments();
+    const dishesCount = await MenuItem.countDocuments();
+
+    if (restaurantsCount > 0 || dishesCount > 0) {
+      console.error(`Refusing to seed: Database already contains data (${restaurantsCount} restaurants, ${dishesCount} dishes). Seeding aborted to prevent data overwrite.`);
+      return false;
+    }
+
     const restaurantsRaw = JSON.parse(fs.readFileSync(restaurantsPath, 'utf-8'));
     const dishesRaw = JSON.parse(fs.readFileSync(dishesPath, 'utf-8'));
-
-    await Restaurant.deleteMany({});
-    await MenuItem.deleteMany({});
 
     const restaurantsFormatted = restaurantsRaw.map((r: any) => ({
       id: r.id,
@@ -69,10 +74,17 @@ export const seedDatabaseData = async () => {
     }));
 
     await MenuItem.insertMany(dishesFormatted);
-    console.log(`Auto-seeded ${restaurantsFormatted.length} restaurants and ${dishesFormatted.length} dishes successfully.`);
+
+    const finalRestCount = await Restaurant.countDocuments();
+    const finalDishCount = await MenuItem.countDocuments();
+
+    console.log(`Explicit production seeding completed successfully. Restaurants: ${finalRestCount}, Dishes: ${finalDishCount}`);
+    if (finalRestCount !== 120 || finalDishCount !== 3000) {
+      console.warn(`Warning: Expected 120 restaurants and 3000 dishes, but found ${finalRestCount} restaurants and ${finalDishCount} dishes.`);
+    }
     return true;
   } catch (error) {
-    console.error('Error auto-seeding database:', error);
+    console.error('Error during explicit production seeding:', error);
     return false;
   }
 };
