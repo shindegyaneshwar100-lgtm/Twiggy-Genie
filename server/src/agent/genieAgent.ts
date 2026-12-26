@@ -611,24 +611,74 @@ Rules:
           reply = `I couldn't find restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}.`;
         }
       }
-    } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
+          } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
       const city = this.extractExplicitCity(userText, session.city);
       const restaurants = await Restaurant.find({ city }).limit(3);
+
       if (restaurants.length > 0) {
-        const targetRest = restaurants[0];
         const maxPrice = textLower.includes('250') ? 250 : session.budget;
         const query = textLower.includes('paneer') ? 'paneer' : (textLower.includes('thali') ? 'thali' : '');
-        const res = await this.executeTool(userId, 'get_menu', { restaurantId: targetRest.id, maxPrice, query });
-        trace.push({ tool: 'get_menu', args: { restaurantId: targetRest.id, maxPrice, query }, result: res });
+        const allMatches: any[] = [];
 
-        if (res.menu && res.menu.length > 0) {
-          const items = res.menu.slice(0, 5).map((d: any) => `• **${d.name}** - ₹${d.price} (${d.vegType.toUpperCase()}, Prep: ${d.prepMinutes}m)`).join('\n');
-          reply = `Here are matching dishes from **${targetRest.name}**:\n\n${items}\n\nWould you like to add any of these to your cart?`;
+        for (const restaurant of restaurants) {
+          const args = {
+            restaurantId: restaurant.id,
+            maxPrice,
+            query
+          };
+
+          const res = await this.executeTool(userId, 'get_menu', args);
+          trace.push({ tool: 'get_menu', args, result: res });
+
+          if (res.menu && res.menu.length > 0) {
+            allMatches.push({
+              restaurant: restaurant.name,
+              dishes: res.menu
+            });
+          }
+        }
+
+        if (allMatches.length > 0) {
+          const results = allMatches.map(group => {
+            const items = group.dishes.slice(0, 5)
+              .map((d: any) => `• **${d.name}** - ₹${d.price} (${d.vegType.toUpperCase()}, Prep: ${d.prepMinutes}m)`)
+              .join('\n');
+
+            return `**${group.restaurant}**\n${items}`;
+          }).join('\n\n');
+
+          reply = `Here are matching dishes in ${city}:\n\n${results}\n\nWould you like to add any of these to your cart?`;
         } else {
-          reply = `I couldn't find matching dishes within your budget at ${targetRest.name}.`;
+          reply = `I couldn't find matching dishes within your budget in ${city}.`;
         }
       } else {
-        reply = `Please search for a restaurant first.`;
+        reply = `I couldn't find restaurants in ${city}.`;
+      }    } else if (
+      (textLower.includes('restaurant') || textLower.includes('places')) &&
+      (textLower.includes('find') || textLower.includes('show') ||
+       textLower.includes('recommend') || textLower.includes('suggest'))
+    ) {
+      const city = this.extractExplicitCity(userText, session.city);
+
+      const res = await this.executeTool(userId, 'search_restaurants', {
+        city,
+        cuisine: ''
+      });
+
+      trace.push({
+        tool: 'search_restaurants',
+        args: { city, cuisine: '' },
+        result: res
+      });
+
+      if (res.restaurants && res.restaurants.length > 0) {
+        const names = res.restaurants.slice(0, 5)
+          .map((r: any) => `• **${r.name}** (${r.cuisine}, Rating: ⭐${r.rating})`)
+          .join('\n');
+
+        reply = `Here are restaurants in ${city}:\n\n${names}\n\nWould you like to see any menu?`;
+      } else {
+        reply = `I couldn't find restaurants in ${city}.`;
       }
     } else if (textLower.includes('cancel')) {
       const orders = await Order.find({ userId, status: { $in: ['PLACED', 'ACCEPTED', 'PREPARING'] } }).sort({ createdAt: -1 }).limit(1);
