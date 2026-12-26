@@ -191,28 +191,37 @@ export class GenieAgent {
             filter.$or = [{ name: new RegExp(sanitized, 'i') }, { description: new RegExp(sanitized, 'i') }];
           }
           const restaurants = await Restaurant.find(filter);
-let filteredRestaurants = restaurants;
+          let filteredRestaurants = restaurants;
 
-if (args.vegOnly) {
-  const vegIds = await MenuItem.distinct('restaurantId', { vegType: 'veg' });
+          if (args.pureVegOnly) {
+            const vegIds = await MenuItem.distinct('restaurantId', {
+              vegType: 'veg'
+            });
 
-  const nonVegIds = await MenuItem.distinct('restaurantId', {
-    vegType: { $in: ['egg', 'nonveg'] }
-  });
+            const nonVegIds = await MenuItem.distinct('restaurantId', {
+              vegType: { $in: ['egg', 'nonveg'] }
+            });
 
-  const strictVegIds = vegIds.filter(
-    (id: string) => !nonVegIds.includes(id)
-  );
+            const strictVegIds = vegIds.filter(
+              (id: string) => !nonVegIds.includes(id)
+            );
 
-  filteredRestaurants = restaurants.filter(
-    r => strictVegIds.includes(r.id)
-  );
-}
+            filteredRestaurants = restaurants.filter(
+              r => strictVegIds.includes(r.id)
+            );
+          } else if (args.vegOnly) {
+            const vegIds = await MenuItem.distinct('restaurantId', {
+              vegType: 'veg'
+            });
 
-return {
-  count: filteredRestaurants.length,
-  restaurants: filteredRestaurants.slice(0, 10)
+            filteredRestaurants = restaurants.filter(
+              r => vegIds.includes(r.id)
+            );
+          }
 
+          return {
+            count: filteredRestaurants.length,
+            restaurants: filteredRestaurants.slice(0, 10)
           };
         }
 
@@ -621,24 +630,27 @@ Rules:
         } else {
           reply = `Could not retrieve menu for Chaat Hub 1.`;
         }
-      } else {
-        const minRating = textLower.includes('4.0') || textLower.includes('above 4') || textLower.includes('4.') ? 4.0 : undefined;
-        const res = await this.executeTool(userId, 'search_restaurants', {
+      } else {const pureVeg = textLower.includes('pure');
+        const minRating = textLower.includes('4.0') || textLower.includes('above 4') || textLower.includes('4.') ? 4.0 : undefined;const res = await this.executeTool(userId, 'search_restaurants', {
   city,
   rating: minRating,
   cuisine: '',
-  vegOnly: true
+  vegOnly: !pureVeg,
+  pureVegOnly: pureVeg
 });
         trace.push({ tool: 'search_restaurants', args: { city, rating: minRating }, result: res });
 
         if (res.restaurants && res.restaurants.length > 0) {
-          const names = res.restaurants.slice(0, 5).map((r: any) => `• **${r.name}** (${r.cuisine}, Rating: ⭐${r.rating}, Price Band: ₹${'₹'.repeat(r.priceBand)})`).join('\n');
-          reply = `Here are top pure vegetarian restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}:\n\n${names}\n\nWould you like to see the menu of any of these?`;
+          const names = res.restaurants.slice(0, 5)
+            .map((r: any) => `• **${r.name}** (${r.cuisine}, Rating: ⭐${r.rating}, Price Band: ₹${'₹'.repeat(r.priceBand)})`)
+            .join('\n');
+
+          reply = `Here are top ${pureVeg ? 'pure vegetarian' : 'vegetarian-friendly'} restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}:\n\n${names}\n\nWould you like to see the menu of any of these?`;
         } else {
           reply = `I couldn't find restaurants in ${city}${minRating ? ` with rating above ${minRating}` : ''}.`;
         }
-      }
-          } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
+        }
+           } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
       const city = this.extractExplicitCity(userText, session.city);
       const restaurants = await Restaurant.find({ city }).limit(3);
 
