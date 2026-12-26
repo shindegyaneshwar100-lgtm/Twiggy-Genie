@@ -27,11 +27,11 @@ export interface AgentSession {
 const MCP_TOOLS: LLMToolDefinition[] = [
   {
     name: 'search_restaurants',
-    description: 'Search restaurants by city, cuisine, priceBand, minimum rating, or query text.',
+    description: 'Search restaurants by city, cuisine, priceBand, minimum rating, or query text. MANDATORY: If the user explicitly mentions a city in their prompt (e.g. "Mumbai", "Indore", "Delhi"), you must pass that exact city in the city argument, overriding your profile city.',
     input_schema: {
       type: 'object',
       properties: {
-        city: { type: 'string', description: 'City name (e.g. Bengaluru, Mumbai)' },
+        city: { type: 'string', description: 'City name (e.g. Bengaluru, Mumbai, Indore). If the user mentions a city, use that exact city.' },
         cuisine: { type: 'string', description: 'Cuisine filter' },
         priceBand: { type: 'number', description: 'Price band 1-4' },
         rating: { type: 'number', description: 'Minimum restaurant rating (e.g. 4.0)' },
@@ -150,6 +150,24 @@ export class GenieAgent {
 
   public async executeTool(userId: string, toolName: string, args: any): Promise<any> {
     const session = await this.getOrCreateSession(userId);
+
+    // Deterministic explicit city extraction & override for search_restaurants
+    if (toolName === 'search_restaurants' && session.messages.length > 0) {
+      const lastUserMsg = [...session.messages].reverse().find(m => m.role === 'user');
+      if (lastUserMsg && typeof lastUserMsg.content === 'string') {
+        const text = lastUserMsg.content.toLowerCase();
+        if (!text.includes('selected city') && !text.includes('my city') && !text.includes('my selected city')) {
+          const knownCities = ['bengaluru', 'mumbai', 'delhi', 'hyderabad', 'chennai', 'pune', 'indore'];
+          for (const c of knownCities) {
+            if (text.includes(c)) {
+              args.city = c.charAt(0).toUpperCase() + c.slice(1);
+              break;
+            }
+          }
+        }
+      }
+    }
+
     console.log(`[GenieAgent Trace] Tool Call: ${toolName} with args:`, JSON.parse(JSON.stringify(args)));
 
     try {

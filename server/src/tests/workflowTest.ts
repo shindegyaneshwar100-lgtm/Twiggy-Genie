@@ -95,6 +95,29 @@ async function runCompleteMcpWorkflowTests() {
     const previewUnsafe = await genieAgent.executeTool(userId, 'preview_order', {});
     assert(previewUnsafe.error !== undefined, 'Preview order blocked when profile update makes cart item unsafe');
 
+    // 10. Test Explicit City Override Guard & Unsupported City (Indore)
+    const userId1 = 'u_city_test_1_' + crypto.randomBytes(4).toString('hex');
+    await User.create({ userId: userId1, tokenHash: 'h1', city: 'Bengaluru', diet: 'veg', allergens: [], defaultBudget: 2000 });
+
+    // Explicit Mumbai request -> returns Mumbai
+    await genieAgent.handleMessage(userId1, 'Find vegetarian restaurants in Mumbai');
+    const mumbaiSearch = await genieAgent.executeTool(userId1, 'search_restaurants', { city: 'Bengaluru' });
+    assert(mumbaiSearch.count > 0 && mumbaiSearch.restaurants.every((r: any) => r.city.toLowerCase() === 'mumbai'), 'Explicit Mumbai request overrides Bengaluru profile city');
+
+    // Test explicit Indore request -> returns zero results (honest empty response)
+    const userId2 = 'u_city_test_2_' + crypto.randomBytes(4).toString('hex');
+    await User.create({ userId: userId2, tokenHash: 'h2', city: 'Bengaluru', diet: 'veg', allergens: [], defaultBudget: 2000 });
+    await genieAgent.handleMessage(userId2, 'Find vegetarian restaurants in Indore');
+    const indoreSearch = await genieAgent.executeTool(userId2, 'search_restaurants', { city: 'Bengaluru' });
+    assert(indoreSearch.count === 0, 'Explicit Indore request returns zero results');
+
+    // Test "my selected city" -> uses Bengaluru profile city
+    const userId3 = 'u_city_test_3_' + crypto.randomBytes(4).toString('hex');
+    await User.create({ userId: userId3, tokenHash: 'h3', city: 'Bengaluru', diet: 'veg', allergens: [], defaultBudget: 2000 });
+    await genieAgent.handleMessage(userId3, 'Show me vegetarian restaurants in my selected city');
+    const defaultCitySearch = await genieAgent.executeTool(userId3, 'search_restaurants', {});
+    assert(defaultCitySearch.count > 0 && defaultCitySearch.restaurants.every((r: any) => r.city.toLowerCase() === 'bengaluru'), '"my selected city" correctly uses Bengaluru profile city');
+
     console.log(`\n=== COMPREHENSIVE MCP WORKFLOW TEST SUMMARY ===`);
     console.log(`Passed: ${passed}`);
     console.log(`Failed: ${failed}`);
