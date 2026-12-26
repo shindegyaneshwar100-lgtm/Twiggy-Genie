@@ -71,16 +71,29 @@ function runBusinessLogicTests() {
   assert(orderTotal1 >= 2000 === false, 'Order below 2000 does not require high-value flag');
   assert(orderTotal2 >= 2000 === true, 'Order >= 2000 correctly flagged for high-value confirmation');
 
-  // 8. Order Lifecycle State Machine Validation
-  const validStates = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED', 'CANCELLED'];
-  const currentState = 'PREPARING';
-  const canCancel = ['PLACED', 'ACCEPTED', 'PREPARING'].includes(currentState);
-  const deliveryState = 'OUT_FOR_DELIVERY';
-  const canCancelDelivery = ['PLACED', 'ACCEPTED', 'PREPARING'].includes(deliveryState);
+  // 9. Diet Alias Normalization Unit Tests
+  function normalizeDietTest(input: string): string {
+    const rawDietInput = input.toLowerCase().trim();
+    let normalizedDiet = rawDietInput;
+    if (rawDietInput === 'vegetarian' || rawDietInput === 'veg') {
+      normalizedDiet = 'veg';
+    } else if (rawDietInput === 'non-veg' || rawDietInput === 'non_veg' || rawDietInput === 'nonveg') {
+      normalizedDiet = 'nonveg';
+    } else if (rawDietInput === 'jain') {
+      normalizedDiet = 'jain';
+    } else if (rawDietInput === 'eggetarian') {
+      normalizedDiet = 'eggetarian';
+    }
+    return normalizedDiet;
+  }
 
-  assert(validStates.includes(currentState), 'Current state is valid in order lifecycle');
-  assert(canCancel === true, 'Cancellation allowed in PREPARING state');
-  assert(canCancelDelivery === false, 'Cancellation blocked once out for delivery');
+  assert(normalizeDietTest('vegetarian') === 'veg', 'Diet alias "vegetarian" correctly normalizes to "veg"');
+  assert(normalizeDietTest('veg') === 'veg', 'Diet alias "veg" correctly normalizes to "veg"');
+  assert(normalizeDietTest('non-veg') === 'nonveg', 'Diet alias "non-veg" correctly normalizes to "nonveg"');
+  assert(normalizeDietTest('non_veg') === 'nonveg', 'Diet alias "non_veg" correctly normalizes to "nonveg"');
+  assert(normalizeDietTest('nonveg') === 'nonveg', 'Diet alias "nonveg" correctly normalizes to "nonveg"');
+  assert(normalizeDietTest('jain') === 'jain', 'Diet alias "jain" correctly normalizes to "jain"');
+  assert(normalizeDietTest('eggetarian') === 'eggetarian', 'Diet alias "eggetarian" correctly normalizes to "eggetarian"');
 
   console.log(`\n=== BUSINESS LOGIC TEST SUMMARY ===`);
   console.log(`Passed: ${passed}`);

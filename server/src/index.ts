@@ -57,6 +57,23 @@ app.post('/api/eval/token', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Diet and city are required.' });
     }
 
+    const rawDietInput = String(diet).toLowerCase().trim();
+    let normalizedDiet = rawDietInput;
+    if (rawDietInput === 'vegetarian' || rawDietInput === 'veg') {
+      normalizedDiet = 'veg';
+    } else if (rawDietInput === 'non-veg' || rawDietInput === 'non_veg' || rawDietInput === 'nonveg') {
+      normalizedDiet = 'nonveg';
+    } else if (rawDietInput === 'jain') {
+      normalizedDiet = 'jain';
+    } else if (rawDietInput === 'eggetarian') {
+      normalizedDiet = 'eggetarian';
+    }
+
+    const allowedDiets = ['veg', 'jain', 'eggetarian', 'nonveg'];
+    if (!allowedDiets.includes(normalizedDiet)) {
+      return res.status(400).json({ error: `Invalid diet "${diet}". Allowed values: veg, vegetarian, jain, eggetarian, nonveg, non-veg.` });
+    }
+
     const rawToken = 'tg_' + crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const userId = 'u_' + crypto.randomBytes(8).toString('hex');
@@ -65,12 +82,12 @@ app.post('/api/eval/token', async (req: Request, res: Response) => {
       userId,
       tokenHash,
       city,
-      diet: diet.toLowerCase(),
+      diet: normalizedDiet,
       allergens: allergens || [],
       defaultBudget: budget || 1000
     });
 
-    return res.json({ token: rawToken, userId, city, diet: diet.toLowerCase() });
+    return res.json({ token: rawToken, userId, city, diet: normalizedDiet });
   } catch (error: any) {
     console.error('Error generating eval token:', error);
     return res.status(500).json({ error: 'Internal server error' });
