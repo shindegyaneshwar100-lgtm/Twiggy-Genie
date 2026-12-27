@@ -67,6 +67,18 @@ const MCP_TOOLS: LLMToolDefinition[] = [
     }
   },
   {
+    name: 'remove_from_cart',
+    description: 'Remove an exact dish from the user cart. Use the exact dish name and optional quantity.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        dishQuery: { type: 'string', description: 'Exact dish name to remove' },
+        quantity: { type: 'number', description: 'Optional quantity to remove. Omit to remove all.' }
+      },
+      required: ['dishQuery']
+    }
+  },
+  {
     name: 'view_cart',
     description: 'View current items in user cart and total amount.',
     input_schema: {
@@ -269,14 +281,21 @@ export class GenieAgent {
           }
 
           if (dishQuery && cartItemsToAdd.length === 0) {
-            const rests = targetRestId ? [await Restaurant.findOne({ id: targetRestId })] : await Restaurant.find({ city: session.city }).limit(10);
+            let rests = [];
+            if (targetRestId) {
+              const r = await Restaurant.findOne({ id: targetRestId });
+              if (r) rests.push(r);
+            } else {
+              rests = await Restaurant.find({ city: new RegExp(`^${session.city}$`, 'i') });
+            }
+
             for (const r of rests) {
               if (!r) continue;
               const dish = await MenuItem.findOne({
                 restaurantId: r.id,
                 $or: [
                   { id: dishQuery },
-                  { name: new RegExp(sanitizeText(dishQuery), 'i') }
+                  { name: new RegExp('^' + sanitizeText(dishQuery) + '$', 'i') }
                 ]
               });
               if (dish) {
@@ -337,6 +356,52 @@ export class GenieAgent {
             cart,
             totalAmount: total,
             message: `Added items successfully to cart at ${restObj?.name || targetRestId}.`
+          };
+        }
+
+        case 'remove_from_cart': {
+          const dishQuery = String(args.dishQuery || '').trim();
+          const quantity = args.quantity ? Number(args.quantity) : undefined;
+          if (!dishQuery) return { error: 'Please specify the exact dish name to remove.' };
+
+          const cart = await Cart.findOne({ userId });
+          if (!cart || cart.items.length === 0) return { error: 'Your cart is empty.' };
+
+          const matches = cart.items.filter(i =>
+            i.name.trim().toLowerCase() === dishQuery.toLowerCase() ||
+            i.dishId.trim().toLowerCase() === dishQuery.toLowerCase()
+          );
+
+          if (matches.length !== 1) {
+            return { error: matches.length === 0
+              ? 'That exact dish was not found in your cart.'
+              : 'More than one item matched. Please specify the exact dish name.' };
+          }
+
+          const item = matches[0];
+          if (quantity !== undefined && (!Number.isInteger(quantity) || quantity < 1)) {
+            return { error: 'Quantity must be a positive whole number.' };
+          }
+
+          if (quantity !== undefined && quantity < item.quantity) {
+            item.quantity -= quantity;
+          } else {
+            cart.items = cart.items.filter(i => i !== item);
+          }
+
+          cart.updatedAt = new Date();
+          await cart.save();
+          session.pendingConfirmationId = undefined;
+          session.pendingOrderTotal = undefined;
+
+          const total = cart.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+          const restaurant = await Restaurant.findOne({ id: cart.restaurantId });
+          return {
+            success: true,
+            message: 'Cart updated successfully.',
+            restaurant: restaurant?.name,
+            cart,
+            totalAmount: total
           };
         }
 
@@ -493,6 +558,11 @@ export class GenieAgent {
     const systemPrompt = `You are Twiggy Genie, an expert AI food ordering assistant for India AI Open Round 2.
 User Context: City: ${session.city}, Diet: ${session.diet}, Allergens: ${session.allergens.join(', ') || 'none'}, Budget: ₹${session.budget}.
 Rules:
+- CART REMOVAL: If the user asks to remove, delete, take out, hatao, or nikalo any cart item, use remove_from_cart. Never call add_to_cart for a removal request. Use the exact dish name from the current cart.
+- CART ADDITION: Before adding an item, identify the exact restaurant and exact dish requested. Never guess or substitute a restaurant or dish. If either is unclear, ask the user.
+- For additions, use the exact restaurantId and exact full dish name from that restaurant's menu. Never use generic terms such as "paneer", "dosa", or "thali" as dishQuery.
+- After a successful add or removal, call view_cart and report the updated cart and total.
+- Respect user diet and allergens strictly.
 - Respect user diet and allergens strictly.
 - When a user asks to add items to cart (e.g. "Add 2 Mysore Masala Dosa from Chaat Hub 1"), execute add_to_cart and view_cart. Do NOT call preview_order or ask the user to type "preview order" unless they explicitly ask to checkout or preview.
 - Never add a dish that contains an allergen restricted in the user's profile.
@@ -591,8 +661,35 @@ Rules:
           reply = `Failed to place order: ${res.error}`;
         }
       }
-    } else if (textLower.includes('add') || textLower.includes('plate') || textLower.includes('cart') || textLower.includes('put') || textLower.includes('mysore') || textLower.includes('dosa')) {
-      if (textLower.includes('view') || textLower.includes('show my cart')) {
+    } else if (
+      (textLower.includes('remove') || textLower.includes('delete') || textLower.includes('take out') ||
+       textLower.includes('hatao') || textLower.includes('nikalo')) &&
+      (textLower.includes('cart') || textLower.includes('paneer') || textLower.includes('dosa') ||
+       textLower.includes('thali') || textLower.includes('item'))
+    ) {
+      const cart = await Cart.findOne({ userId });
+      const requested = cart?.items.find(i => textLower.includes(i.name.toLowerCase()));
+      if (!requested) {
+        reply = 'I could not identify that exact item in your cart. Please mention its full dish name.';
+      } else {
+        const res = await this.executeTool(userId, 'remove_from_cart', { dishQuery: requested.name });
+        trace.push({ tool: 'remove_from_cart', args: { dishQuery: requested.name }, result: res });
+        const updated = await this.executeTool(userId, 'view_cart', {});
+        trace.push({ tool: 'view_cart', args: {}, result: updated });
+        reply = res.success
+          ? 'Removed ' + requested.name + ' from your cart. Remaining total: ?' + updated.totalAmount
+          : 'Could not remove item: ' + res.error;
+      }
+} else if (
+  (textLower.includes('cart') && (textLower.includes('view') || textLower.includes('show'))) ||
+  textLower.includes('add') ||
+  textLower.includes('put') ||
+  textLower.includes('include') ||
+  textLower.includes('jodo') ||
+  textLower.includes('daalo') ||
+  textLower.includes('dalo')
+) {
+        if (textLower.includes('view') || textLower.includes('show my cart')) {
         const res = await this.executeTool(userId, 'view_cart', {});
         trace.push({ tool: 'view_cart', args: {}, result: res });
         if (res.cart && res.cart.items.length > 0) {
@@ -602,20 +699,60 @@ Rules:
           reply = `Your cart is currently empty.`;
         }
       } else {
-        const quantity = textLower.includes('two') || textLower.includes('2') ? 2 : 1;
-        const dishQuery = textLower.includes('mysore') || textLower.includes('dosa') ? 'Mysore Masala Dosa' : (textLower.includes('paneer') ? 'paneer' : (textLower.includes('thali') ? 'thali' : 'Rava Upma'));
-        const restaurantId = textLower.includes('chaat hub') || textLower.includes('r001') ? 'R001' : undefined;
+        const city = this.extractExplicitCity(userText, session.city);
+        const cityRestaurants = await Restaurant.find({ city });
+        const namedRestaurant = cityRestaurants
+          .filter(r => textLower.includes(r.name.toLowerCase()))
+          .sort((a, b) => b.name.length - a.name.length)[0];
 
-        const resAdd = await this.executeTool(userId, 'add_to_cart', { restaurantId, dishQuery, quantity });
-        trace.push({ tool: 'add_to_cart', args: { restaurantId, dishQuery, quantity }, result: resAdd });
-
-        const resView = await this.executeTool(userId, 'view_cart', {});
-        trace.push({ tool: 'view_cart', args: {}, result: resView });
-
-        if (resAdd.success) {
-          reply = `✅ Successfully added **${quantity}x ${dishQuery}** from ${resView.restaurant || 'Chaat Hub 1'} to your cart!\n\n🛒 **Current Cart**:\n${resView.cart.items.map((i: any) => `• ${i.quantity}x ${i.name} @ ₹${i.price}`).join('\n')}\n\n**Total: ₹${resView.totalAmount}**`;
+        if (!namedRestaurant) {
+          reply = 'Please mention the exact restaurant name so I can add the correct dish.';
         } else {
-          reply = `Could not add to cart: ${resAdd.error}`;
+          const menuItems = await MenuItem.find({ restaurantId: namedRestaurant.id });
+          const matchedDish = menuItems
+            .filter(d => textLower.includes(d.name.toLowerCase()))
+            .sort((a, b) => b.name.length - a.name.length)[0];
+
+          if (!matchedDish) {
+            reply = `I couldn't find that exact dish on ${namedRestaurant.name}'s menu. Please check the dish name.`;
+          } else {
+            const quantityMatch = textLower.match(/\b(1|2|3|4|5|one|two|three|four|five)\b/);
+            const quantityMap: Record<string, number> = {
+              one: 1, two: 2, three: 3, four: 4, five: 5
+            };
+            const quantity = quantityMatch
+              ? (quantityMap[quantityMatch[0]] || Number(quantityMatch[0]))
+              : 1;
+
+            const resAdd = await this.executeTool(userId, 'add_to_cart', {
+              restaurantId: namedRestaurant.id,
+              dishQuery: matchedDish.name,
+              quantity
+            });
+
+            trace.push({
+              tool: 'add_to_cart',
+              args: {
+                restaurantId: namedRestaurant.id,
+                dishQuery: matchedDish.name,
+                quantity
+              },
+              result: resAdd
+            });
+
+            if (resAdd.success) {
+              const resView = await this.executeTool(userId, 'view_cart', {});
+              trace.push({ tool: 'view_cart', args: {}, result: resView });
+
+              const list = (resView.cart?.items || [])
+                .map((i: any) => `• ${i.quantity}x ${i.name} @ ₹${i.price}`)
+                .join('\n');
+
+              reply = `Successfully added ${quantity}x ${matchedDish.name} from ${namedRestaurant.name}.\n\n${list}\n\nTotal: ₹${resView.totalAmount}`;
+            } else {
+              reply = `Could not add to cart: ${resAdd.error}`;
+            }
+          }
         }
       }
     } else if (textLower.includes('veg') && (textLower.includes('restaurant') || textLower.includes('near') || textLower.includes('show') || textLower.includes('find') || textLower.includes('dikhao') || textLower.includes('dishes'))) {
