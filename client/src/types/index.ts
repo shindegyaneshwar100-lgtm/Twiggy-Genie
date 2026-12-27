@@ -3,8 +3,9 @@ export interface UserProfile {
   userId: string;
   city: string;
   diet: string;
+  allergens: string[];
+  defaultBudget: number;
 }
-
 export interface Message {
   role: 'user' | 'assistant';
   content: string;

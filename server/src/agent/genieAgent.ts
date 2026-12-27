@@ -570,7 +570,13 @@ Rules:
 - Never place an order without calling preview_order first, showing the summary, and receiving explicit user approval.
 - High-value confirmation is required strictly when order total is ABOVE ₹2,000 (totalAmount > 2000).
 - Handle English and Hinglish naturally.
-- Use available MCP tools to answer requests.`;
+- RESTAURANT DISCOVERY: Whenever the user asks to find, recommend, list, or explore restaurants, ALWAYS call search_restaurants first. Never respond with only the welcome message.
+- CITY: Use the explicitly mentioned city in the user's latest message. Otherwise use the user's profile city (${session.city}).
+- RESTAURANT NAMES: Show exact restaurant names returned by search_restaurants. Never invent restaurant names.
+- MENU: When the user requests a dish, call get_menu using the exact restaurantId returned by search_restaurants. Use the exact dish name returned by get_menu.
+- CART: Add an item only after identifying its exact restaurantId and exact menu item. Then call view_cart.
+- HINGLISH: Understand Hindi, Hinglish and English restaurant-search and ordering requests.
+- Never claim a restaurant or dish is available without checking the tools.`;
 
     if (llmService.isConfigured()) {
       try {
@@ -665,19 +671,24 @@ Rules:
       (textLower.includes('remove') || textLower.includes('delete') || textLower.includes('take out') ||
        textLower.includes('hatao') || textLower.includes('nikalo')) &&
       (textLower.includes('cart') || textLower.includes('paneer') || textLower.includes('dosa') ||
-       textLower.includes('thali') || textLower.includes('item'))
+       textLower.includes('thali') || textLower.includes('item') || textLower.includes('medu') || textLower.includes('vada'))
     ) {
       const cart = await Cart.findOne({ userId });
       const requested = cart?.items.find(i => textLower.includes(i.name.toLowerCase()));
+      const qtyMatch = textLower.match(/\b(1|2|3|4|5|one|two|three|four|five)\b/);
+      const qtyMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+      const qtyToRemove = qtyMatch ? (qtyMap[qtyMatch[0]] || Number(qtyMatch[0])) : undefined;
+
       if (!requested) {
         reply = 'I could not identify that exact item in your cart. Please mention its full dish name.';
       } else {
-        const res = await this.executeTool(userId, 'remove_from_cart', { dishQuery: requested.name });
-        trace.push({ tool: 'remove_from_cart', args: { dishQuery: requested.name }, result: res });
+        const res = await this.executeTool(userId, 'remove_from_cart', { dishQuery: requested.name, quantity: qtyToRemove });
+        trace.push({ tool: 'remove_from_cart', args: { dishQuery: requested.name, quantity: qtyToRemove }, result: res });
         const updated = await this.executeTool(userId, 'view_cart', {});
         trace.push({ tool: 'view_cart', args: {}, result: updated });
+        const total = updated.totalAmount !== undefined ? updated.totalAmount : 0;
         reply = res.success
-          ? 'Removed ' + requested.name + ' from your cart. Remaining total: ?' + updated.totalAmount
+          ? `Successfully removed ${qtyToRemove ? qtyToRemove + 'x ' : ''}${requested.name} from your cart. Remaining total: ₹${total}`
           : 'Could not remove item: ' + res.error;
       }
 } else if (
@@ -837,9 +848,10 @@ Rules:
       } else {
         reply = `I couldn't find restaurants in ${city}.`;
       }    } else if (
-      (textLower.includes('restaurant') || textLower.includes('places')) &&
-      (textLower.includes('find') || textLower.includes('show') ||
-       textLower.includes('recommend') || textLower.includes('suggest'))
+      textLower.includes('restaurant') || textLower.includes('places') || textLower.includes('hotels') ||
+      textLower.includes('batao') || textLower.includes('dikhao') || textLower.includes('list') ||
+      textLower.includes('find') || textLower.includes('show') || textLower.includes('recommend') ||
+      textLower.includes('suggest') || textLower.includes('explore') || textLower.includes('kahan')
     ) {
       const city = this.extractExplicitCity(userText, session.city);
 

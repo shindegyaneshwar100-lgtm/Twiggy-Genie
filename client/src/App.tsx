@@ -31,7 +31,7 @@ export default function App() {
       return null;
     }
   });
-
+const [isEditingProfile, setIsEditingProfile] = useState(false);
   useEffect(() => {
     const saved = localStorage.getItem('twiggy_profile');
     if (saved) {
@@ -43,7 +43,9 @@ export default function App() {
               token: parsed.token,
               userId: data.userId,
               city: data.city,
-              diet: data.diet
+              diet: data.diet,
+              allergens: data.allergens || [],
+              defaultBudget: data.defaultBudget || 1000
             });
           })
           .catch((err: any) => {
@@ -123,14 +125,43 @@ export default function App() {
   const handleLogin = async (city: string, diet: string, allergens: string[], budget: number) => {
     try {
       const data = await apiService.getToken(diet, allergens, city, budget);
-      const newProfile = { token: data.token, userId: data.userId, city: data.city, diet: data.diet };
+      const newProfile = {
+  token: data.token,
+  userId: data.userId,
+  city: data.city,
+  diet: data.diet,
+  allergens: data.allergens || allergens,
+  defaultBudget: data.defaultBudget || budget
+};
       setProfile(newProfile);
       loadInitialData(data.token, city);
     } catch (err: any) {
       alert(err.message || 'Authentication failed');
     }
-  };
+ };
+const handleUpdateProfile = async (city: string, diet: string, allergens: string[], budget: number) => {
+  if (!profile) return;
 
+  try {
+    const data = await apiService.updateProfile(profile.token, city, diet, allergens, budget);
+
+    const updatedProfile = {
+      ...profile,
+      city: data.city,
+      diet: data.diet,
+      allergens: data.allergens,
+      defaultBudget: data.defaultBudget
+    };
+
+    setProfile(updatedProfile);
+    await loadInitialData(profile.token, data.city);
+    setIsEditingProfile(false);
+
+    alert('Profile updated successfully!');
+  } catch (err: any) {
+    alert(err.message || 'Profile update failed');
+  }
+};
   const handleSelectRestaurant = async (restId: string) => {
     setSelectedRestId(restId);
     if (profile) {
@@ -284,10 +315,17 @@ export default function App() {
       </div>
     );
   }
-
-  if (!profile) {
-    return <AuthScreen onLogin={handleLogin} sessionError={sessionError} />;
-  }
+if (!profile || isEditingProfile) {
+  return (
+    <AuthScreen
+      onLogin={handleLogin}
+      onUpdateProfile={handleUpdateProfile}
+      sessionError={sessionError}
+      profile={isEditingProfile ? profile : null}
+      isEditing={isEditingProfile}
+    />
+  );
+}
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -296,8 +334,7 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         cart={cart}
-        onSwitchProfile={() => setProfile(null)}
-      />
+         onSwitchProfile={() => setIsEditingProfile(true)}      />
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content Panel */}

@@ -18,7 +18,20 @@ export const apiService = {
     if (!res.ok) throw new Error(data.error || 'Session invalid');
     return data;
   },
+async updateProfile(token: string, city: string, diet: string, allergens: string[], budget: number) {
+  const res = await fetch('/api/auth/profile', {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ city, diet, allergens, budget })
+  });
 
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Profile update failed');
+  return data;
+},
   async sendChatMessage(token: string, message: string) {
     const res = await fetch('/api/chat', {
       method: 'POST',

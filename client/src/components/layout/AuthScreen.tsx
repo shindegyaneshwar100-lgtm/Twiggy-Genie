@@ -1,25 +1,43 @@
+import { UserProfile } from '../../types';
 import React, { useState } from 'react';
 import { Sparkles, AlertCircle, ArrowRight, Compass, ShieldCheck } from 'lucide-react';
 
 interface AuthScreenProps {
   onLogin: (city: string, diet: string, allergens: string[], budget: number) => void;
+  onUpdateProfile?: (city: string, diet: string, allergens: string[], budget: number) => void;
+  onCancel?: () => void;
   sessionError: string | null;
+  profile?: UserProfile | null;
+  isEditing?: boolean;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, sessionError }) => {
-  const [city, setCity] = useState('Bengaluru');
-  const [diet, setDiet] = useState('veg');
-  const [allergens, setAllergens] = useState('peanuts');
-  const [budget, setBudget] = useState(1500);
-
+export const AuthScreen: React.FC<AuthScreenProps> = ({
+  onLogin,
+  onUpdateProfile,
+  onCancel,
+  sessionError,
+  profile,
+  isEditing
+}) => {
+  const [city, setCity] = useState(profile?.city || 'Bengaluru');
+  const [diet, setDiet] = useState(profile?.diet || 'veg');
+  const [allergens, setAllergens] = useState(
+    profile ? profile.allergens.join(', ') : 'peanuts'
+  );
+  const [budget, setBudget] = useState(profile?.defaultBudget ?? 1500);
   const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onLogin(
-      city,
-      diet,
-      allergens ? allergens.split(',').map(a => a.trim()) : [],
-      Number(budget)
-    );
+  e.preventDefault();
+
+  const parsedAllergens = allergens
+    ? allergens.split(',').map(a => a.trim()).filter(Boolean)
+    : [];
+
+  if (isEditing && onUpdateProfile) {
+    onUpdateProfile(city, diet, parsedAllergens, Number(budget));
+  } else {
+    onLogin(city, diet, parsedAllergens, Number(budget));
+  }
+
   };
 
   return (
@@ -104,9 +122,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin, sessionError })
               <label className="block text-[11px] font-semibold text-gray-600 uppercase tracking-wider mb-1.5">Order Budget Limit (₹)</label>
               <input type="number" value={budget} onChange={e => setBudget(Number(e.target.value))} className="w-full px-4 py-3 rounded-xl border border-gray-200 bg-gray-50/50 text-sm font-medium focus:ring-2 focus:ring-primary focus:outline-none transition" />
             </div>
-
+               {isEditing && (
+  <button
+    type="button"
+    onClick={onCancel}
+    className="w-full border border-gray-300 text-gray-600 font-semibold py-3 rounded-xl transition mt-3"
+  >
+    Cancel
+  </button>
+)}
             <button type="submit" className="w-full bg-primary hover:bg-primary-hover text-white font-semibold py-3.5 rounded-xl transition shadow-lg shadow-primary/25 flex items-center justify-center gap-2 mt-6 text-sm">
-              <span>Enter Twiggy Experience</span>
+              <span>{isEditing ? 'Save Preferences' : 'Enter Twiggy Experience'}</span>
               <ArrowRight size={18} />
             </button>
           </form>

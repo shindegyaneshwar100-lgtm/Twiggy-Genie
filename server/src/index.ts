@@ -113,7 +113,48 @@ app.get('/api/auth/me', async (req: Request, res: Response) => {
     return res.status(500).json({ error: 'Internal server error' });
   }
 });
+// Update User Profile Preferences
+app.put('/api/auth/profile', async (req: Request, res: Response) => {
+  try {
+    const user = await authenticateUser(req);
 
+    if (!user) {
+      return res.status(401).json({ error: 'Unauthorized: Invalid or expired token.' });
+    }
+
+    const { city, diet, allergens, budget } = req.body;
+
+    const allowedDiets = ['veg', 'jain', 'eggetarian', 'nonveg'];
+    const allowedCities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
+
+    if (!allowedCities.includes(city) || !allowedDiets.includes(diet)) {
+      return res.status(400).json({ error: 'Invalid city or diet preference.' });
+    }
+
+    if (!Array.isArray(allergens) || typeof budget !== 'number' || budget <= 0) {
+      return res.status(400).json({ error: 'Invalid allergens or budget.' });
+    }
+
+    user.city = city;
+    user.diet = diet;
+    user.allergens = allergens;
+    user.defaultBudget = budget;
+
+    await user.save();
+
+    return res.json({
+      success: true,
+      userId: user.userId,
+      city: user.city,
+      diet: user.diet,
+      allergens: user.allergens,
+      defaultBudget: user.defaultBudget
+    });
+  } catch (error: any) {
+    console.error('Error updating profile:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
+});
 // 2. Genie AI Chat Endpoints
 app.post('/api/chat', async (req: Request, res: Response) => {
   try {
