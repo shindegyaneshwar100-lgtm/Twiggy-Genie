@@ -78,6 +78,24 @@ const MCP_TOOLS: LLMToolDefinition[] = [
       required: ['dishQuery']
     }
   },
+    {
+    name: 'update_cart_quantity',
+    description: 'Set the final quantity of an exact existing cart item. Use when the user asks to increase, decrease, or change an item quantity.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        dishQuery: {
+          type: 'string',
+          description: 'Exact dish name from the current cart'
+        },
+        quantity: {
+          type: 'number',
+          description: 'Desired final quantity (positive whole number)'
+        }
+      },
+      required: ['dishQuery', 'quantity']
+    }
+  },
   {
     name: 'view_cart',
     description: 'View current items in user cart and total amount.',
@@ -413,6 +431,47 @@ if (!cart) {
           };
         }
 
+        case 'update_cart_quantity': {
+          const dishQuery = String(args.dishQuery || '').trim();
+          const quantity = Number(args.quantity);
+          if (!dishQuery) return { error: 'Please specify the exact dish name.' };
+          if (!Number.isInteger(quantity) || quantity < 1) {
+            return { error: 'Quantity must be a positive whole number.' };
+          }
+
+          const cart = await Cart.findOne({ userId });
+          if (!cart || cart.items.length === 0) return { error: 'Your cart is empty.' };
+
+          const matches = cart.items.filter(i =>
+            i.name.trim().toLowerCase() === dishQuery.toLowerCase() ||
+            i.dishId.trim().toLowerCase() === dishQuery.toLowerCase()
+          );
+
+          if (matches.length !== 1) {
+            return { error: matches.length === 0
+              ? 'That exact dish was not found in your cart.'
+              : 'More than one item matched. Please specify the exact dish name.' };
+          }
+
+          const item = matches[0];
+          item.quantity = quantity;
+
+          cart.updatedAt = new Date();
+          await cart.save();
+          session.pendingConfirmationId = undefined;
+          session.pendingOrderTotal = undefined;
+
+          const total = cart.items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+          const restaurant = await Restaurant.findOne({ id: cart.restaurantId });
+          return {
+            success: true,
+            message: 'Cart updated successfully.',
+            restaurant: restaurant?.name,
+            cart,
+            totalAmount: total
+          };
+        }
+
         case 'view_cart': {
           const cart = await Cart.findOne({ userId });
           if (!cart || cart.items.length === 0) return { cart: { items: [], totalAmount: 0 } };
@@ -567,9 +626,10 @@ if (!cart) {
 User Context: City: ${session.city}, Diet: ${session.diet}, Allergens: ${session.allergens.join(', ') || 'none'}, Budget: ₹${session.budget}.
 Rules:
 - CART REMOVAL: If the user asks to remove, delete, take out, hatao, or nikalo any cart item, use remove_from_cart. Never call add_to_cart for a removal request. Use the exact dish name from the current cart.
+- CART QUANTITY: If the user asks to increase, decrease, set, or change the quantity of an existing cart item, use update_cart_quantity. Treat the requested number as the final desired quantity. Use the exact dish name from the current cart. Never search the menu or call add_to_cart for quantity updates.
 - CART ADDITION: Before adding an item, identify the exact restaurant and exact dish requested. Never guess or substitute a restaurant or dish. If either is unclear, ask the user.
 - For additions, use the exact restaurantId and exact full dish name from that restaurant's menu. Never use generic terms such as "paneer", "dosa", or "thali" as dishQuery.
-- After a successful add or removal, call view_cart and report the updated cart and total.
+- After a successful add, removal, or quantity update, call view_cart and report the updated cart and total.
 - Respect user diet and allergens strictly.
 - Respect user diet and allergens strictly.
 - When a user asks to add items to cart (e.g. "Add 2 Mysore Masala Dosa from Chaat Hub 1"), execute add_to_cart and view_cart. Do NOT call preview_order or ask the user to type "preview order" unless they explicitly ask to checkout or preview.
