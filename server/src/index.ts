@@ -353,9 +353,13 @@ app.post('/api/cart/items', async (req: Request, res: Response) => {
     }
 
     let cart = await Cart.findOne({ userId: user.userId });
-    if (!cart || cart.restaurantId !== restaurantId) {
-      cart = new Cart({ userId: user.userId, restaurantId, items: [] });
-    }
+
+if (!cart) {
+  cart = new Cart({ userId: user.userId, restaurantId, items: [] });
+} else if (cart.restaurantId !== restaurantId) {
+  cart.restaurantId = restaurantId;
+  cart.items = [];
+}    
 
     for (const entry of items) {
       const dish = await MenuItem.findOne({ id: entry.dishId, restaurantId: restaurantId });

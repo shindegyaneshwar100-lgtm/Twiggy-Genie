@@ -321,9 +321,13 @@ export class GenieAgent {
           }
 
           let cart = await Cart.findOne({ userId });
-          if (!cart || cart.restaurantId !== targetRestId) {
-            cart = new Cart({ userId, restaurantId: targetRestId, items: [] });
-          }
+
+if (!cart) {
+  cart = new Cart({ userId, restaurantId: targetRestId, items: [] });
+} else if (cart.restaurantId !== targetRestId) {
+  cart.restaurantId = targetRestId;
+  cart.items = [];
+}
 
           for (const entry of cartItemsToAdd) {
             const dish = await MenuItem.findOne({ id: entry.dishId, restaurantId: targetRestId });
