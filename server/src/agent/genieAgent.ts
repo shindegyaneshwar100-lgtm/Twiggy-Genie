@@ -291,11 +291,15 @@ export class GenieAgent {
 
             for (const r of rests) {
               if (!r) continue;
+              const queryParts = sanitizeText(dishQuery).replace(/[\(\)]/g, '').split(/\s+/).filter(Boolean);
+              const regexStr = queryParts.join('.*');
               const dish = await MenuItem.findOne({
                 restaurantId: r.id,
                 $or: [
                   { id: dishQuery },
-                  { name: new RegExp('^' + sanitizeText(dishQuery) + '$', 'i') }
+                  { name: new RegExp('^' + sanitizeText(dishQuery) + '$', 'i') },
+                  { name: new RegExp(sanitizeText(dishQuery), 'i') },
+                  { name: new RegExp(regexStr, 'i') }
                 ]
               });
               if (dish) {
@@ -691,15 +695,15 @@ Rules:
           ? `Successfully removed ${qtyToRemove ? qtyToRemove + 'x ' : ''}${requested.name} from your cart. Remaining total: ₹${total}`
           : 'Could not remove item: ' + res.error;
       }
-} else if (
-  (textLower.includes('cart') && (textLower.includes('view') || textLower.includes('show'))) ||
-  textLower.includes('add') ||
-  textLower.includes('put') ||
-  textLower.includes('include') ||
-  textLower.includes('jodo') ||
-  textLower.includes('daalo') ||
-  textLower.includes('dalo')
-) {
+    } else if (
+      (textLower.includes('cart') && (textLower.includes('view') || textLower.includes('show'))) ||
+      textLower.includes('add') ||
+      textLower.includes('put') ||
+      textLower.includes('include') ||
+      textLower.includes('jodo') ||
+      textLower.includes('daalo') ||
+      textLower.includes('dalo')
+    ) {
         if (textLower.includes('view') || textLower.includes('show my cart')) {
         const res = await this.executeTool(userId, 'view_cart', {});
         trace.push({ tool: 'view_cart', args: {}, result: res });
@@ -721,7 +725,13 @@ Rules:
         } else {
           const menuItems = await MenuItem.find({ restaurantId: namedRestaurant.id });
           const matchedDish = menuItems
-            .filter(d => textLower.includes(d.name.toLowerCase()))
+            .filter(d => {
+              const dName = d.name.toLowerCase();
+              const q = textLower;
+              // Check if all significant words of dish name are present in user query
+              const words = dName.replace(/[\(\)]/g, '').split(/\s+/);
+              return words.every(w => q.includes(w));
+            })
             .sort((a, b) => b.name.length - a.name.length)[0];
 
           if (!matchedDish) {
