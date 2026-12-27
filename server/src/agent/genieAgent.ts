@@ -714,14 +714,11 @@ Rules:
           reply = `Your cart is currently empty.`;
         }
       } else {
-        const city = this.extractExplicitCity(userText, session.city);
-        const cityRestaurants = await Restaurant.find({
-          city: new RegExp(`^${city}$`, 'i')
-        });
+        const allRestaurants = await Restaurant.find({});
 
-        const namedRestaurant = cityRestaurants
-          .filter(r => textLower.includes(r.name.toLowerCase()))
-          .sort((a, b) => b.name.length - a.name.length)[0];
+const namedRestaurant = allRestaurants
+  .filter(r => textLower.includes(r.name.toLowerCase()))
+  .sort((a, b) => b.name.length - a.name.length)[0];
 
         if (!namedRestaurant) {
           reply = 'Please mention the exact restaurant name so I can add the correct dish.';
