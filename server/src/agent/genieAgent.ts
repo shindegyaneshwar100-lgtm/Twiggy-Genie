@@ -715,7 +715,10 @@ Rules:
         }
       } else {
         const city = this.extractExplicitCity(userText, session.city);
-        const cityRestaurants = await Restaurant.find({ city });
+        const cityRestaurants = await Restaurant.find({
+          city: new RegExp(`^${city}$`, 'i')
+        });
+
         const namedRestaurant = cityRestaurants
           .filter(r => textLower.includes(r.name.toLowerCase()))
           .sort((a, b) => b.name.length - a.name.length)[0];
@@ -811,7 +814,6 @@ Rules:
            } else if (textLower.includes('paneer') || textLower.includes('thali') || textLower.includes('dish') || textLower.includes('menu') || textLower.includes('under') || textLower.includes('spicy')) {
       const city = this.extractExplicitCity(userText, session.city);
       const cityRestaurants = await Restaurant.find({ city });
-
       const namedRestaurant = cityRestaurants.find(r =>
         textLower.includes(r.name.toLowerCase())
       );
